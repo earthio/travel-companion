@@ -1,12 +1,15 @@
 import type {
   AppData,
+  CategoryColorKey,
   ChecklistItem,
+  CustomCategory,
   Expense,
   ItineraryDay,
   ItineraryItem,
   OrderCard,
 } from '../types';
 import { buildGoogleMapsSearchUrl } from '../data/mockData';
+import { CATEGORY_COLOR_KEYS } from './categories';
 
 export const MAX_SYNC_PAYLOAD_BYTES = 1_500_000;
 
@@ -87,6 +90,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
+function isValidCustomCategory(cat: unknown): cat is CustomCategory {
+  return (
+    isPlainObject(cat) &&
+    typeof cat.id === 'string' &&
+    typeof cat.label === 'string' &&
+    cat.label.trim().length > 0 &&
+    typeof cat.color === 'string' &&
+    (CATEGORY_COLOR_KEYS as string[]).includes(cat.color)
+  );
+}
+
 function isValidItineraryItem(item: unknown): item is ItineraryItem {
   return (
     isPlainObject(item) &&
@@ -149,6 +163,13 @@ export function isValidAppData(data: unknown): data is AppData {
   if (!Array.isArray(data.itinerary) || !data.itinerary.every(isValidItineraryDay)) {
     return false;
   }
+  if (
+    data.itineraryCategories !== undefined &&
+    (!Array.isArray(data.itineraryCategories) ||
+      !data.itineraryCategories.every(isValidCustomCategory))
+  ) {
+    return false;
+  }
   if (!Array.isArray(data.orderCards) || !data.orderCards.every(isValidOrderCard)) {
     return false;
   }
@@ -165,10 +186,29 @@ export function isValidAppData(data: unknown): data is AppData {
   ) {
     return false;
   }
+  if (
+    data.budgetCategories !== undefined &&
+    (!Array.isArray(data.budgetCategories) ||
+      !data.budgetCategories.every(isValidCustomCategory))
+  ) {
+    return false;
+  }
   if (!Array.isArray(data.checklist) || !data.checklist.every(isValidChecklistItem)) {
     return false;
   }
   return true;
+}
+
+function sanitizeCategories(list?: CustomCategory[]): CustomCategory[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  return list.map((cat) => ({
+    id: cat.id,
+    label: cat.label.trim(),
+    labelEn: typeof cat.labelEn === 'string' && cat.labelEn.trim() ? cat.labelEn.trim() : undefined,
+    color: (CATEGORY_COLOR_KEYS as string[]).includes(cat.color)
+      ? cat.color
+      : ('slate' as CategoryColorKey),
+  }));
 }
 
 export function sanitizeAppData(data: AppData): AppData {
@@ -191,6 +231,7 @@ export function sanitizeAppData(data: AppData): AppData {
         completed: item.completed,
       })),
     })),
+    itineraryCategories: sanitizeCategories(data.itineraryCategories),
     orderCards: data.orderCards.map((card) => ({
       id: card.id,
       thaiTitle: card.thaiTitle,
@@ -212,6 +253,7 @@ export function sanitizeAppData(data: AppData): AppData {
         createdAt: exp.createdAt,
       })),
     },
+    budgetCategories: sanitizeCategories(data.budgetCategories),
     checklist: data.checklist.map((item) => ({
       id: item.id,
       label: item.label,

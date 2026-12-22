@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -7,66 +7,55 @@ import {
   ExternalLink,
   MapPin,
   Plus,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import type {
-  ItineraryCategory,
+  CustomCategory,
   ItineraryDay,
   ItineraryItem,
+  Lang,
 } from '../types';
+import { getCategoryLabel, getCategoryStyle } from '../utils/categories';
 import {
   copyToClipboard,
   createId,
   sanitizeExternalUrl,
 } from '../utils/storage';
+import { useT } from '../i18n';
 import { BottomSheet } from './BottomSheet';
+import { CategoryManagerModal } from './CategoryManagerModal';
 
 interface ItineraryTabProps {
+  lang: Lang;
   days: ItineraryDay[];
+  categories: CustomCategory[];
   onChange: (next: ItineraryDay[]) => void;
+  onChangeWithCategories: (next: ItineraryDay[], nextCategories: CustomCategory[]) => void;
   onNotify: (message: string) => void;
 }
 
-const CATEGORY_META: Record<
-  ItineraryCategory,
-  { label: string; badgeClass: string }
-> = {
-  transport: {
-    label: 'เดินทาง',
-    badgeClass:
-      'bg-[#2B4570]/10 text-[#2B4570] dark:bg-[#6B91C9]/15 dark:text-[#9BB9E6]',
-  },
-  sightseeing: {
-    label: 'ท่องเที่ยว',
-    badgeClass:
-      'bg-[#C83E2B]/10 text-[#C83E2B] dark:bg-[#E05A47]/15 dark:text-[#F08879]',
-  },
-  food: {
-    label: 'อาหาร',
-    badgeClass:
-      'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
-  },
-  shopping: {
-    label: 'ช้อปปิ้ง',
-    badgeClass:
-      'bg-violet-500/12 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300',
-  },
-  hotel: {
-    label: 'ที่พัก',
-    badgeClass:
-      'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300',
-  },
-  ticket: {
-    label: 'ตั๋ว/กิจกรรม',
-    badgeClass:
-      'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300',
-  },
-};
-
-export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
+export function ItineraryTab({
+  lang,
+  days,
+  categories,
+  onChange,
+  onChangeWithCategories,
+  onNotify,
+}: ItineraryTabProps) {
+  const t = useT(lang);
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+
+  const categoryMap = useMemo(() => {
+    const map = new Map<string, CustomCategory>();
+    for (const c of categories) map.set(c.id, c);
+    return map;
+  }, [categories]);
+
+  const defaultCategoryId = categories[0]?.id ?? 'sightseeing';
 
   // Activity modal state
   const [editingItem, setEditingItem] = useState<ItineraryItem | null>(null);
@@ -75,7 +64,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
     time: '09:00',
     title: '',
     area: '',
-    category: 'sightseeing' as ItineraryCategory,
+    category: defaultCategoryId,
     mapsUrl: '',
     bookingRef: '',
     notes: '',
@@ -107,14 +96,14 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
   async function handleCopyRef(id: string, ref: string) {
     const ok = await copyToClipboard(ref);
     if (!ok) {
-      onNotify('ไม่สามารถคัดลอกได้ กรุณาคัดลอกเอง');
+      onNotify(t.copyFailed);
       return;
     }
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
     setCopiedId(id);
-    onNotify(`คัดลอก ${ref} แล้ว`);
+    onNotify(t.copiedRefToast(ref));
     copyTimerRef.current = window.setTimeout(() => {
       setCopiedId((prev) => (prev === id ? null : prev));
       copyTimerRef.current = null;
@@ -144,7 +133,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       time: '10:00',
       title: '',
       area: '',
-      category: 'sightseeing',
+      category: defaultCategoryId,
       mapsUrl: '',
       bookingRef: '',
       notes: '',
@@ -158,7 +147,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       time: item.time,
       title: item.title,
       area: item.area,
-      category: item.category,
+      category: categoryMap.has(item.category) ? item.category : defaultCategoryId,
       mapsUrl: item.mapsUrl,
       bookingRef: item.bookingRef ?? '',
       notes: item.notes ?? '',
@@ -180,7 +169,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       time: itemForm.time.trim() || '09:00',
       title: itemForm.title.trim(),
       area: itemForm.area.trim(),
-      category: itemForm.category,
+      category: itemForm.category || defaultCategoryId,
       mapsUrl: cleanMaps,
       bookingRef: itemForm.bookingRef.trim() || undefined,
       notes: itemForm.notes.trim() || undefined,
@@ -198,12 +187,12 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
 
     onChange(next);
     setIsItemModalOpen(false);
-    onNotify(editingItem ? 'อัปเดตกิจกรรมแล้ว' : 'เพิ่มกิจกรรมใหม่แล้ว');
+    onNotify(editingItem ? t.activityUpdated : t.activityAdded);
   }
 
   function handleDeleteItem(itemId: string) {
     if (!activeDay) return;
-    if (!window.confirm('ต้องการลบกิจกรรมนี้ใช่ไหม?')) return;
+    if (!window.confirm(t.confirmDeleteActivity)) return;
     const next = days.map((d) =>
       d.id === activeDay.id
         ? { ...d, items: d.items.filter((i) => i.id !== itemId) }
@@ -211,7 +200,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
     );
     onChange(next);
     setIsItemModalOpen(false);
-    onNotify('ลบกิจกรรมแล้ว');
+    onNotify(t.activityDeleted);
   }
 
   function openAddDay() {
@@ -250,33 +239,52 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
           : d
       );
       onChange(next);
-      onNotify('อัปเดตข้อมูลวันแล้ว');
+      onNotify(t.dayUpdated);
     } else {
       const newDay: ItineraryDay = {
         id: createId('day'),
         label: dayForm.label.trim(),
         date: dayForm.date.trim(),
-        title: dayForm.title.trim() || 'แผนการเดินทาง',
+        title: dayForm.title.trim() || t.defaultDayTitle,
         items: [],
       };
       onChange([...days, newDay]);
       setSelectedDayId(newDay.id);
-      onNotify(`เพิ่ม ${newDay.label} แล้ว`);
+      onNotify(t.dayAdded(newDay.label));
     }
     setIsDayModalOpen(false);
   }
 
   function handleDeleteDay(dayId: string) {
     if (days.length <= 1) {
-      onNotify('ต้องมีอย่างน้อย 1 วันในทริป');
+      onNotify(t.minOneDay);
       return;
     }
-    if (!window.confirm('ต้องการลบวันนี้และกิจกรรมทั้งหมดในวันนี้ใช่ไหม?')) return;
+    if (!window.confirm(t.confirmDeleteDay)) return;
     const next = days.filter((d) => d.id !== dayId);
     onChange(next);
     setSelectedDayId(next[0]?.id ?? '');
     setIsDayModalOpen(false);
-    onNotify('ลบวันเรียบร้อยแล้ว');
+    onNotify(t.dayDeleted);
+  }
+
+  function handleAddCategory(newCat: CustomCategory) {
+    onChangeWithCategories(days, [...categories, newCat]);
+    setItemForm((f) => ({ ...f, category: newCat.id }));
+  }
+
+  function handleDeleteCategory(deletedId: string, fallbackId: string) {
+    const nextCategories = categories.filter((c) => c.id !== deletedId);
+    const nextDays = days.map((d) => ({
+      ...d,
+      items: d.items.map((item) =>
+        item.category === deletedId ? { ...item, category: fallbackId } : item
+      ),
+    }));
+    onChangeWithCategories(nextDays, nextCategories);
+    if (itemForm.category === deletedId) {
+      setItemForm((f) => ({ ...f, category: fallbackId }));
+    }
   }
 
   return (
@@ -320,7 +328,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
           className="shrink-0 flex items-center gap-1 rounded-2xl px-3.5 py-2.5 text-xs font-medium border border-dashed border-stone-300 text-stone-600 hover:border-[#C83E2B] hover:text-[#C83E2B] transition-colors dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-[#E05A47] dark:hover:text-[#E05A47]"
         >
           <Plus className="w-3.5 h-3.5" />
-          เพิ่มวัน
+          {t.addDay}
         </button>
       </div>
 
@@ -350,7 +358,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                 type="button"
                 onClick={() => openEditDay(activeDay)}
                 className="p-2 rounded-xl text-stone-500 hover:bg-stone-100 dark:text-zinc-400 dark:hover:bg-zinc-800 transition-colors"
-                aria-label="แก้ไขวัน"
+                aria-label={t.editDay}
               >
                 <Edit2 className="w-4 h-4" />
               </button>
@@ -360,26 +368,33 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                 className="inline-flex items-center gap-1 rounded-xl bg-[#C83E2B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#B03423] active:scale-[0.98] transition-all dark:bg-[#E05A47] dark:hover:bg-[#CE4E3C]"
               >
                 <Plus className="w-3.5 h-3.5" />
-                เพิ่มกิจกรรม
+                {t.addActivity}
               </button>
             </div>
           </div>
 
           <div className="mt-3 flex items-center justify-between text-xs text-stone-500 dark:text-zinc-400">
-            <span>
-              ผ่านแล้ว {completedCount} / {activeDay.items.length} กิจกรรม
-            </span>
-            {activeDay.items.length > 0 && (
-              <div className="w-28 h-1.5 rounded-full bg-stone-100 dark:bg-zinc-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[#C83E2B] dark:bg-[#E05A47] transition-all duration-300"
-                  style={{
-                    width: `${(completedCount / activeDay.items.length) * 100}%`,
-                  }}
-                />
-              </div>
-            )}
+            <span>{t.completedProgress(completedCount, activeDay.items.length)}</span>
+            <button
+              type="button"
+              onClick={() => setIsCatModalOpen(true)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2B4570] dark:text-[#9BB9E6] hover:underline"
+            >
+              <Tag className="w-3 h-3" />
+              {t.manageCategories}
+            </button>
           </div>
+
+          {activeDay.items.length > 0 && (
+            <div className="mt-2.5 w-full h-1.5 rounded-full bg-stone-100 dark:bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#C83E2B] dark:bg-[#E05A47] transition-all duration-300"
+                style={{
+                  width: `${(completedCount / activeDay.items.length) * 100}%`,
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -387,7 +402,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       {activeDay && activeDay.items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-300 dark:border-zinc-700 p-8 text-center">
           <p className="text-sm text-stone-500 dark:text-zinc-400">
-            ยังไม่มีกิจกรรมในวันนี้
+            {t.emptyDay}
           </p>
           <button
             type="button"
@@ -395,13 +410,15 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
             className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#C83E2B] px-4 py-2 text-xs font-semibold text-white dark:bg-[#E05A47]"
           >
             <Plus className="w-4 h-4" />
-            เพิ่มกิจกรรมแรก
+            {t.addFirstActivity}
           </button>
         </div>
       ) : (
         <div className="space-y-3">
           {activeDay?.items.map((item) => {
-            const cat = CATEGORY_META[item.category] ?? CATEGORY_META.sightseeing;
+            const catObj = categoryMap.get(item.category) ?? categories[0];
+            const catStyle = getCategoryStyle(catObj?.color ?? 'slate');
+            const catLabel = catObj ? getCategoryLabel(catObj, lang) : item.category;
             const isCopied = copiedId === item.id;
             const safeMapsUrl = sanitizeExternalUrl(
               item.mapsUrl,
@@ -420,7 +437,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                   <button
                     type="button"
                     onClick={() => handleToggleComplete(item.id)}
-                    aria-label={item.completed ? 'ยกเลิกติ๊กผ่าน' : 'ติ๊กผ่านแล้ว'}
+                    aria-label={item.title}
                     className={`mt-0.5 shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
                       item.completed
                         ? 'bg-[#C83E2B] border-[#C83E2B] text-white dark:bg-[#E05A47] dark:border-[#E05A47]'
@@ -438,9 +455,9 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                           {item.time}
                         </span>
                         <span
-                          className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${cat.badgeClass}`}
+                          className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${catStyle.badgeClass}`}
                         >
-                          {cat.label}
+                          {catLabel}
                         </span>
                       </div>
 
@@ -448,7 +465,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                         type="button"
                         onClick={() => openEditItem(item)}
                         className="p-1.5 -mr-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 dark:text-zinc-500 dark:hover:text-zinc-200 dark:hover:bg-zinc-800 transition-colors"
-                        aria-label="แก้ไขกิจกรรม"
+                        aria-label={t.editActivityTitle}
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
@@ -493,7 +510,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                             <Copy className="w-3.5 h-3.5 shrink-0 text-stone-400 dark:text-zinc-500" />
                           )}
                           <span className="font-mono tracking-tight">
-                            {isCopied ? 'คัดลอกแล้ว' : item.bookingRef}
+                            {isCopied ? t.copied : item.bookingRef}
                           </span>
                         </button>
                       )}
@@ -520,14 +537,13 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       <BottomSheet
         isOpen={isItemModalOpen}
         onClose={() => setIsItemModalOpen(false)}
-        title={editingItem ? 'แก้ไขกิจกรรม' : 'เพิ่มกิจกรรมใหม่'}
+        title={editingItem ? t.editActivityTitle : t.addActivityTitle}
       >
         <form onSubmit={handleSaveItem} className="space-y-3.5">
-          {/* Fixed iOS Safari <input type="time"> overlap with grid-cols-2 + min-w-0 */}
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
               <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                เวลา
+                {t.timeLabel}
               </label>
               <input
                 type="time"
@@ -539,23 +555,32 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
               />
             </div>
             <div className="min-w-0">
-              <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                หมวดหมู่
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-stone-500 dark:text-zinc-400">
+                  {t.categoryLabel}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsCatModalOpen(true)}
+                  className="text-[11px] font-medium text-[#2B4570] dark:text-[#9BB9E6]"
+                >
+                  {t.manageShort}
+                </button>
+              </div>
               <div className="relative">
                 <select
                   value={itemForm.category}
                   onChange={(e) =>
                     setItemForm((f) => ({
                       ...f,
-                      category: e.target.value as ItineraryCategory,
+                      category: e.target.value,
                     }))
                   }
                   className="w-full max-w-full min-w-0 h-11 appearance-none rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 pl-3 pr-8 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
                 >
-                  {Object.entries(CATEGORY_META).map(([key, meta]) => (
-                    <option key={key} value={key}>
-                      {meta.label}
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {getCategoryLabel(cat, lang)}
                     </option>
                   ))}
                 </select>
@@ -566,12 +591,12 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              ชื่อกิจกรรม *
+              {t.activityTitleLabel}
             </label>
             <input
               type="text"
               required
-              placeholder="เช่น วัดคิโยมิซุเดระ"
+              placeholder={t.activityTitlePlaceholder}
               value={itemForm.title}
               onChange={(e) =>
                 setItemForm((f) => ({ ...f, title: e.target.value }))
@@ -582,11 +607,11 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              ย่าน / สถานที่
+              {t.areaLabel}
             </label>
             <input
               type="text"
-              placeholder="เช่น Higashiyama, Kyoto"
+              placeholder={t.areaPlaceholder}
               value={itemForm.area}
               onChange={(e) =>
                 setItemForm((f) => ({ ...f, area: e.target.value }))
@@ -597,11 +622,11 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              Booking Ref (ถ้ามี)
+              {t.bookingRefLabel}
             </label>
             <input
               type="text"
-              placeholder="เช่น USJ-EXP-77419"
+              placeholder="USJ-EXP-77419"
               autoComplete="off"
               spellCheck={false}
               value={itemForm.bookingRef}
@@ -614,7 +639,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              ลิงก์ Google Maps (เว้นว่างเพื่อสร้างอัตโนมัติ)
+              {t.mapsUrlLabel}
             </label>
             <input
               type="url"
@@ -629,11 +654,11 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              โน้ตเพิ่มเติม
+              {t.notesLabel}
             </label>
             <textarea
               rows={2}
-              placeholder="รายละเอียดการเดินทาง, รอบเวลา, ข้อควรจำ"
+              placeholder={t.notesPlaceholder}
               value={itemForm.notes}
               onChange={(e) =>
                 setItemForm((f) => ({ ...f, notes: e.target.value }))
@@ -648,7 +673,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                 type="button"
                 onClick={() => handleDeleteItem(editingItem.id)}
                 className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
-                aria-label="ลบกิจกรรม"
+                aria-label={t.delete}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -657,7 +682,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
               type="submit"
               className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white active:scale-[0.99] transition-transform"
             >
-              {editingItem ? 'บันทึกการแก้ไข' : 'เพิ่มลงแผนการเดินทาง'}
+              {editingItem ? t.saveChanges : t.addActivitySubmit}
             </button>
           </div>
         </form>
@@ -667,13 +692,13 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       <BottomSheet
         isOpen={isDayModalOpen}
         onClose={() => setIsDayModalOpen(false)}
-        title={editingDay ? 'แก้ไขข้อมูลวัน' : 'เพิ่มวันใหม่'}
+        title={editingDay ? t.editDay : t.addDayTitle}
       >
         <form onSubmit={handleSaveDay} className="space-y-3.5">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                ชื่อแท็บวัน *
+                {t.dayLabelField}
               </label>
               <input
                 type="text"
@@ -688,11 +713,11 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
             </div>
             <div>
               <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                วันที่
+                {t.dayDateField}
               </label>
               <input
                 type="text"
-                placeholder="18 พ.ย."
+                placeholder={t.dayDatePlaceholder}
                 value={dayForm.date}
                 onChange={(e) =>
                   setDayForm((f) => ({ ...f, date: e.target.value }))
@@ -704,11 +729,11 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              หัวข้อประจำวัน
+              {t.dayTitleField}
             </label>
             <input
               type="text"
-              placeholder="เช่น เที่ยวนารา & ให้อาหารกวาง"
+              placeholder={t.dayTitlePlaceholder}
               value={dayForm.title}
               onChange={(e) =>
                 setDayForm((f) => ({ ...f, title: e.target.value }))
@@ -723,7 +748,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                 type="button"
                 onClick={() => handleDeleteDay(editingDay.id)}
                 className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
-                aria-label="ลบวัน"
+                aria-label={t.delete}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -732,11 +757,23 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
               type="submit"
               className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white"
             >
-              {editingDay ? 'บันทึกการแก้ไข' : 'เพิ่มวัน'}
+              {editingDay ? t.saveChanges : t.addDay}
             </button>
           </div>
         </form>
       </BottomSheet>
+
+      {/* Activity Category Manager Modal */}
+      <CategoryManagerModal
+        isOpen={isCatModalOpen}
+        onClose={() => setIsCatModalOpen(false)}
+        title={t.categoryManagerItinerary}
+        lang={lang}
+        categories={categories}
+        onAdd={handleAddCategory}
+        onDelete={handleDeleteCategory}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

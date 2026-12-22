@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppData } from '../types';
+import type { AppData, Lang } from '../types';
+import { TRANSLATIONS } from '../i18n';
 import {
   MAX_SYNC_PAYLOAD_BYTES,
   getUtf8ByteLength,
@@ -43,6 +44,7 @@ function getApiErrorMessage(payload: unknown, status: number): string {
 
 interface UseCloudSyncOptions {
   data: AppData;
+  lang: Lang;
   isOnline: boolean;
   onApplyCloudData: (cloudData: AppData) => void;
   onNotify: (message: string) => void;
@@ -50,10 +52,13 @@ interface UseCloudSyncOptions {
 
 export function useCloudSync({
   data,
+  lang,
   isOnline,
   onApplyCloudData,
   onNotify,
 }: UseCloudSyncOptions) {
+  const tRef = useRef(TRANSLATIONS[lang]);
+  tRef.current = TRANSLATIONS[lang];
   const [syncCode, setSyncCode] = useState<string>(
     () => readStorage(SYNC_CODE_KEY) || ''
   );
@@ -135,7 +140,7 @@ export function useCloudSync({
       const serialized = JSON.stringify(bodyPayload);
       if (getUtf8ByteLength(serialized) > MAX_SYNC_PAYLOAD_BYTES) {
         if (!silent) {
-          onNotify('ข้อมูลมีขนาดใหญ่เกิน 1.5 MB ไม่สามารถซิงค์ได้');
+          onNotify(tRef.current.syncPayloadTooLarge);
         }
         return false;
       }
@@ -153,7 +158,7 @@ export function useCloudSync({
 
         if (res.status === 409) {
           if (!silent) {
-            onNotify('พบข้อมูลใหม่กว่าบน Cloud กำลังดึงล่าสุด...');
+            onNotify(tRef.current.syncConflict);
           }
           return false;
         }
@@ -169,17 +174,17 @@ export function useCloudSync({
         writeStorage(LOCAL_UPDATED_KEY, stamp);
 
         if (!silent) {
-          onNotify('บันทึกขึ้น Vercel Cloud แล้ว');
+          onNotify(tRef.current.syncSaved);
         }
         return true;
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          if (!silent) onNotify('การเชื่อมต่อหมดเวลา กรุณาลองใหม่');
+          if (!silent) onNotify(tRef.current.syncTimeout);
           return false;
         }
         const msg = err instanceof Error ? err.message : 'Network error';
         if (!silent) {
-          onNotify(`ซิงค์ไม่สำเร็จ: ${msg}`);
+          onNotify(tRef.current.syncFailed(msg));
         }
         return false;
       } finally {
@@ -195,7 +200,7 @@ export function useCloudSync({
       if (!code || !isCloudApiAvailable()) return false;
       if (!isOnlineRef.current) {
         if (!silent) {
-          onNotify('ยังออฟไลน์อยู่ จะซิงค์อัตโนมัติเมื่อมีเน็ต');
+          onNotify(tRef.current.syncOfflineWarn);
         }
         return false;
       }
@@ -237,7 +242,7 @@ export function useCloudSync({
           writeStorage(LOCAL_UPDATED_KEY, stamp);
           setPersistedLastSynced(stamp);
           if (!silent) {
-            onNotify('ดึงข้อมูลล่าสุดจาก Cloud เรียบร้อย');
+            onNotify(tRef.current.syncPulled);
           }
           return true;
         }
@@ -249,7 +254,7 @@ export function useCloudSync({
         if (shouldPushLocal) {
           const pushed = await pushNow(true, code, false);
           if (pushed && !silent) {
-            onNotify('อัปเดตข้อมูลขึ้น Cloud เรียบร้อย');
+            onNotify(tRef.current.syncPushed);
           }
           return pushed;
         }
@@ -258,17 +263,17 @@ export function useCloudSync({
           setPersistedLastSynced(cloudUpdatedAt);
         }
         if (!silent) {
-          onNotify('ข้อมูลตรงกับ Cloud ล่าสุดแล้ว');
+          onNotify(tRef.current.syncUpToDate);
         }
         return true;
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          if (!silent) onNotify('การเชื่อมต่อหมดเวลา กรุณาลองใหม่');
+          if (!silent) onNotify(tRef.current.syncTimeout);
           return false;
         }
         const msg = err instanceof Error ? err.message : 'Network error';
         if (!silent) {
-          onNotify(`ซิงค์ไม่สำเร็จ: ${msg}`);
+          onNotify(tRef.current.syncFailed(msg));
         }
         return false;
       } finally {
@@ -282,25 +287,25 @@ export function useCloudSync({
     async (rawCode: string): Promise<boolean> => {
       const code = rawCode.trim();
       if (code.length < 4 || code.length > 64) {
-        onNotify('กรุณาตั้งรหัสซิงค์ 4–64 ตัวอักษร');
+        onNotify(tRef.current.syncInvalidCode);
         return false;
       }
       if (!isCloudApiAvailable()) {
-        onNotify('กรุณาเปิดผ่านเว็บ Vercel (https://...) เพื่อใช้ Cloud Sync');
+        onNotify(tRef.current.syncNeedHttps);
         return false;
       }
 
       // Verify initial sync succeeds BEFORE persisting credentials / marking connected
       const ok = await syncNow(true, code);
       if (!ok) {
-        onNotify('ไม่สามารถเชื่อมต่อ Cloud Sync ได้ กรุณาตรวจสอบเน็ตหรือรหัส');
+        onNotify(tRef.current.syncConnectFail);
         return false;
       }
 
       setSyncCode(code);
       syncCodeRef.current = code;
       writeStorage(SYNC_CODE_KEY, code);
-      onNotify('เชื่อมต่อ Vercel Cloud Sync แล้ว');
+      onNotify(tRef.current.syncConnectedToast);
       return true;
     },
     [onNotify, syncNow]
@@ -316,7 +321,7 @@ export function useCloudSync({
     syncCodeRef.current = '';
     setPersistedLastSynced('');
     removeStorage(SYNC_CODE_KEY);
-    onNotify('ยกเลิกการซิงค์แล้ว (ข้อมูลในเครื่องยังอยู่ครบ)');
+    onNotify(tRef.current.syncDisconnectedToast);
   }, [abortActiveRequest, onNotify, setPersistedLastSynced]);
 
   const markLocalChange = useCallback(() => {

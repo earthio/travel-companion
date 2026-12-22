@@ -9,27 +9,29 @@ import {
   Smartphone,
   Trash2,
 } from 'lucide-react';
-import type { ChecklistCategory, ChecklistItem } from '../types';
+import type { ChecklistCategory, ChecklistItem, Lang } from '../types';
 import { createId } from '../utils/storage';
+import { useT } from '../i18n';
 
 interface ChecklistTabProps {
+  lang: Lang;
   items: ChecklistItem[];
   onChange: (next: ChecklistItem[]) => void;
   onNotify: (message: string) => void;
 }
 
-const CATEGORIES: {
+const CATEGORY_DEFS: {
   id: ChecklistCategory;
-  label: string;
   icon: typeof FileText;
 }[] = [
-  { id: 'documents', label: 'เอกสารสำคัญ', icon: FileText },
-  { id: 'clothing', label: 'เสื้อผ้า', icon: Shirt },
-  { id: 'electronics', label: 'อุปกรณ์ไฟฟ้า & เน็ต', icon: Smartphone },
-  { id: 'toiletries', label: 'ของใช้ส่วนตัว & ยา', icon: Pill },
+  { id: 'documents', icon: FileText },
+  { id: 'clothing', icon: Shirt },
+  { id: 'electronics', icon: Smartphone },
+  { id: 'toiletries', icon: Pill },
 ];
 
-export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
+export function ChecklistTab({ lang, items, onChange, onNotify }: ChecklistTabProps) {
+  const t = useT(lang);
   const [labelInput, setLabelInput] = useState('');
   const [categoryInput, setCategoryInput] =
     useState<ChecklistCategory>('documents');
@@ -76,7 +78,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
     };
     onChange([...items, newItem]);
     setLabelInput('');
-    onNotify('เพิ่มรายการจัดกระเป๋าแล้ว');
+    onNotify(t.checklistAdded);
   }
 
   function handleDelete(id: string) {
@@ -85,9 +87,9 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
 
   function handleResetAll() {
     if (checkedCount === 0) return;
-    if (!window.confirm('ต้องการรีเซ็ตติ๊กทั้งหมดเป็นยังไม่จัดใช่ไหม?')) return;
+    if (!window.confirm(t.confirmResetChecks)) return;
     onChange(items.map((i) => ({ ...i, checked: false })));
-    onNotify('รีเซ็ตเช็กลิสต์แล้ว');
+    onNotify(t.checklistReset);
   }
 
   return (
@@ -97,7 +99,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-xs font-medium text-stone-500 dark:text-zinc-400">
-              ความคืบหน้าจัดกระเป๋า
+              {t.packingProgress}
             </div>
             <div className="text-2xl font-bold tabular-nums text-stone-900 dark:text-white mt-0.5">
               {checkedCount} / {items.length}{' '}
@@ -114,7 +116,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] px-3 py-2 text-xs font-medium text-stone-600 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-800 disabled:opacity-40"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            รีเซ็ตติ๊ก
+            {t.resetChecks}
           </button>
         </div>
 
@@ -134,7 +136,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
         <div className="flex gap-2">
           <input
             type="text"
-            placeholder="เพิ่มของที่ต้องเตรียม..."
+            placeholder={t.addChecklistPlaceholder}
             value={labelInput}
             onChange={(e) => setLabelInput(e.target.value)}
             className="flex-1 min-w-0 h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
@@ -144,12 +146,12 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
             className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] px-3.5 h-11 text-xs font-semibold text-white"
           >
             <Plus className="w-4 h-4" />
-            เพิ่ม
+            {t.add}
           </button>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {CATEGORIES.map((cat) => {
+          {CATEGORY_DEFS.map((cat) => {
             const active = categoryInput === cat.id;
             return (
               <button
@@ -162,7 +164,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
                     : 'bg-stone-50 text-stone-600 border-[#E8E6E1] dark:bg-zinc-900 dark:text-zinc-400 dark:border-[#262A34]'
                 }`}
               >
-                {cat.label}
+                {t.checklistCategories[cat.id]}
               </button>
             );
           })}
@@ -171,7 +173,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
 
       {/* Grouped Category Cards */}
       <div className="space-y-3">
-        {CATEGORIES.map((cat) => {
+        {CATEGORY_DEFS.map((cat) => {
           const Icon = cat.icon;
           const bucket = grouped[cat.id];
 
@@ -184,7 +186,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
                 <div className="flex items-center gap-2">
                   <Icon className="w-4 h-4 text-[#C83E2B] dark:text-[#E05A47]" />
                   <h3 className="text-sm font-semibold text-stone-900 dark:text-zinc-100">
-                    {cat.label}
+                    {t.checklistCategories[cat.id]}
                   </h3>
                 </div>
                 <span className="text-xs font-medium tabular-nums text-stone-400 dark:text-zinc-500">
@@ -194,7 +196,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
 
               {bucket.items.length === 0 ? (
                 <p className="px-4 py-3 text-xs text-stone-400 dark:text-zinc-500">
-                  ยังไม่มีรายการในหมวดนี้
+                  {t.emptyChecklistCat}
                 </p>
               ) : (
                 <ul className="divide-y divide-stone-100 dark:divide-zinc-800/70">
@@ -234,7 +236,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
                         type="button"
                         onClick={() => handleDelete(item.id)}
                         className="shrink-0 p-1.5 rounded-lg text-stone-300 hover:text-red-500 hover:bg-red-50 dark:text-zinc-600 dark:hover:text-red-400 dark:hover:bg-red-950/30 transition-colors"
-                        aria-label="ลบรายการ"
+                        aria-label={t.delete}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

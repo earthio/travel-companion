@@ -199,3 +199,32 @@ test('POST /api/sync rejects invalid JSON and array budget with 400', async () =
   });
   assert.equal((await POST(badBudget)).status, 400);
 });
+
+test('validateAndSanitizeAppData accepts valid custom categories and rejects invalid ones', () => {
+  const valid = validateAndSanitizeAppData(
+    makeValidAppData({
+      itineraryCategories: [{ id: 'cafe', label: 'คาเฟ่', labelEn: 'Cafe', color: 'amber' }],
+      budgetCategories: [{ id: 'train', label: 'รถไฟ', color: 'sky' }],
+    })
+  );
+  assert.ok(valid);
+  assert.equal(valid.itineraryCategories.length, 1);
+  assert.equal(valid.budgetCategories[0].id, 'train');
+
+  assert.equal(
+    validateAndSanitizeAppData(
+      makeValidAppData({
+        itineraryCategories: [{ id: 'bad', label: '', color: 'amber' }],
+      })
+    ),
+    null
+  );
+  assert.equal(
+    validateAndSanitizeAppData(
+      makeValidAppData({
+        budgetCategories: [{ id: 'bad', label: 'Test', color: 'neon-pink' }],
+      })
+    ),
+    null
+  );
+});

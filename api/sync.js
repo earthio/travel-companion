@@ -11,6 +11,49 @@ import {
 
 const MAX_BODY_BYTES = 1_500_000; // 1.5 MB UTF-8 cap
 const checkSyncRateLimit = createRateLimiter(60, 60 * 60 * 1000, 1000);
+const VALID_COLORS = new Set([
+  'vermilion',
+  'indigo',
+  'amber',
+  'violet',
+  'emerald',
+  'rose',
+  'sky',
+  'slate',
+]);
+
+/**
+ * @param {unknown} rawList
+ * @returns {any[] | null | undefined}
+ */
+function validateCategories(rawList) {
+  if (rawList === undefined) return undefined;
+  if (!Array.isArray(rawList)) return null;
+  /** @type {any[]} */
+  const out = [];
+  for (const cat of rawList) {
+    if (
+      !isPlainObject(cat) ||
+      typeof cat.id !== 'string' ||
+      typeof cat.label !== 'string' ||
+      !cat.label.trim() ||
+      typeof cat.color !== 'string' ||
+      !VALID_COLORS.has(cat.color)
+    ) {
+      return null;
+    }
+    out.push({
+      id: cat.id,
+      label: cat.label.trim(),
+      labelEn:
+        typeof cat.labelEn === 'string' && cat.labelEn.trim()
+          ? cat.labelEn.trim()
+          : undefined,
+      color: cat.color,
+    });
+  }
+  return out;
+}
 
 /**
  * @param {string} rawCode
@@ -209,15 +252,23 @@ export function validateAndSanitizeAppData(data) {
     });
   }
 
+  const itineraryCategories = validateCategories(data.itineraryCategories);
+  if (itineraryCategories === null) return null;
+
+  const budgetCategories = validateCategories(data.budgetCategories);
+  if (budgetCategories === null) return null;
+
   return {
     tripName: data.tripName,
     itinerary,
+    ...(itineraryCategories ? { itineraryCategories } : {}),
     orderCards,
     budget: {
       totalBudgetThb,
       exchangeRate,
       expenses: cleanExpenses,
     },
+    ...(budgetCategories ? { budgetCategories } : {}),
     checklist,
   };
 }

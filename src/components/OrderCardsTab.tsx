@@ -9,21 +9,25 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { OrderCard } from '../types';
+import type { Lang, OrderCard } from '../types';
 import { createId } from '../utils/storage';
+import { useT } from '../i18n';
 import { BottomSheet } from './BottomSheet';
 
 interface OrderCardsTabProps {
+  lang: Lang;
   cards: OrderCard[];
   onChange: (next: OrderCard[]) => void;
   onNotify: (message: string) => void;
 }
 
 export function OrderCardsTab({
+  lang,
   cards,
   onChange,
   onNotify,
 }: OrderCardsTabProps) {
+  const t = useT(lang);
   const [activeCard, setActiveCard] = useState<OrderCard | null>(null);
   const [overlayDark, setOverlayDark] = useState(false);
   const [overlayRotated, setOverlayRotated] = useState(false);
@@ -105,14 +109,14 @@ export function OrderCardsTab({
 
     onChange(next);
     setIsModalOpen(false);
-    onNotify(editingCard ? 'อัปเดตการ์ดแล้ว' : 'เพิ่มการ์ดใหม่แล้ว');
+    onNotify(editingCard ? t.cardUpdated : t.cardAdded);
   }
 
   function handleDelete(cardId: string) {
-    if (!window.confirm('ต้องการลบการ์ดนี้ใช่ไหม?')) return;
+    if (!window.confirm(t.confirmDeleteCard)) return;
     onChange(cards.filter((c) => c.id !== cardId));
     setIsModalOpen(false);
-    onNotify('ลบการ์ดแล้ว');
+    onNotify(t.cardDeleted);
   }
 
   return (
@@ -121,10 +125,10 @@ export function OrderCardsTab({
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-stone-900 dark:text-zinc-100">
-            การ์ดยื่นให้ร้านดู
+            {t.orderCardsTitle}
           </h2>
           <p className="text-xs text-stone-500 dark:text-zinc-400">
-            แตะที่การ์ดเพื่อขยายตัวหนังสือภาษาญี่ปุ่นเต็มจอ
+            {t.orderCardsSubtitle}
           </p>
         </div>
         <button
@@ -133,7 +137,7 @@ export function OrderCardsTab({
           className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#C83E2B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#B03423] active:scale-[0.98] transition-all dark:bg-[#E05A47]"
         >
           <Plus className="w-3.5 h-3.5" />
-          เพิ่มการ์ด
+          {t.addCard}
         </button>
       </div>
 
@@ -142,7 +146,7 @@ export function OrderCardsTab({
         <section className="space-y-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[#C83E2B] dark:text-[#E05A47]">
             <Pin className="w-3.5 h-3.5" />
-            <span>การ์ดหลักที่ใช้บ่อย</span>
+            <span>{t.pinnedCards}</span>
           </div>
 
           <div className="grid grid-cols-1 gap-3">
@@ -177,7 +181,7 @@ export function OrderCardsTab({
                     type="button"
                     onClick={(e) => openEdit(card, e)}
                     className="shrink-0 p-2 rounded-xl text-stone-400 hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                    aria-label="แก้ไขการ์ด"
+                    aria-label={t.editOrderCard}
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
@@ -196,7 +200,7 @@ export function OrderCardsTab({
 
                 <div className="mt-2.5 flex items-center justify-end gap-1.5 text-xs font-medium text-[#C83E2B] dark:text-[#E05A47]">
                   <Maximize2 className="w-3.5 h-3.5" />
-                  <span>แตะเพื่อแสดงเต็มจอ</span>
+                  <span>{t.tapFullscreen}</span>
                 </div>
               </div>
             ))}
@@ -207,7 +211,7 @@ export function OrderCardsTab({
       {/* Secondary / Quick Presets */}
       <section className="space-y-3">
         <h3 className="text-xs font-semibold text-stone-500 dark:text-zinc-400">
-          คำสั่งใช้บ่อยอื่นๆ ({otherCards.length})
+          {t.otherCards(otherCards.length)}
         </h3>
         <div className="grid grid-cols-1 gap-2.5">
           {otherCards.map((card) => (
@@ -240,7 +244,7 @@ export function OrderCardsTab({
                   type="button"
                   onClick={(e) => openEdit(card, e)}
                   className="p-2 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-zinc-800"
-                  aria-label="แก้ไขการ์ด"
+                  aria-label={t.editOrderCard}
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                 </button>
@@ -275,7 +279,7 @@ export function OrderCardsTab({
                 }`}
               >
                 <SunMoon className="w-4 h-4" />
-                {overlayDark ? 'พื้นขาว' : 'พื้นดำ'}
+                {overlayDark ? t.overlayLight : t.overlayDark}
               </button>
 
               <button
@@ -288,7 +292,7 @@ export function OrderCardsTab({
                 }`}
               >
                 <RotateCw className="w-4 h-4" />
-                หมุนจอ
+                {t.overlayRotate}
               </button>
             </div>
 
@@ -302,7 +306,7 @@ export function OrderCardsTab({
               }`}
             >
               <X className="w-4 h-4" />
-              ปิด
+              {t.close}
             </button>
           </div>
 
@@ -345,7 +349,7 @@ export function OrderCardsTab({
             </div>
           </div>
 
-          {/* Bottom Thai Label */}
+          {/* Bottom Label */}
           <div
             className={`text-center pb-3 pt-3 border-t ${
               overlayDark ? 'border-zinc-800' : 'border-stone-200'
@@ -369,13 +373,13 @@ export function OrderCardsTab({
       <BottomSheet
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingCard ? 'แก้ไข Order Card' : 'เพิ่ม Order Card ใหม่'}
+        title={editingCard ? t.editOrderCard : t.addOrderCard}
       >
         <form onSubmit={handleSave} className="space-y-3.5">
           <div className="grid grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                ไอคอน
+                {t.iconLabel}
               </label>
               <input
                 type="text"
@@ -389,12 +393,12 @@ export function OrderCardsTab({
             </div>
             <div className="col-span-3">
               <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                ชื่อการ์ด (ภาษาไทย) *
+                {t.thaiTitleLabel}
               </label>
               <input
                 type="text"
                 required
-                placeholder="เช่น ไม่ใส่ไข่"
+                placeholder={t.thaiTitlePlaceholder}
                 value={form.thaiTitle}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, thaiTitle: e.target.value }))
@@ -406,12 +410,12 @@ export function OrderCardsTab({
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              ข้อความภาษาญี่ปุ่น (ตัวใหญ่) *
+              {t.japaneseTextLabel}
             </label>
             <textarea
               rows={2}
               required
-              placeholder="เช่น 卵抜きでお願いします"
+              placeholder="卵抜きでお願いします"
               value={form.japaneseText}
               onChange={(e) =>
                 setForm((f) => ({ ...f, japaneseText: e.target.value }))
@@ -422,11 +426,11 @@ export function OrderCardsTab({
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              ข้อความเสริมภาษาญี่ปุ่น (ถ้ามี)
+              {t.japaneseSubtextLabel}
             </label>
             <input
               type="text"
-              placeholder="เช่น アレルギーがあります"
+              placeholder="アレルギーがあります"
               value={form.japaneseSubtext}
               onChange={(e) =>
                 setForm((f) => ({ ...f, japaneseSubtext: e.target.value }))
@@ -437,7 +441,7 @@ export function OrderCardsTab({
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              คำอ่าน Romaji (ถ้ามี)
+              {t.romajiLabel}
             </label>
             <input
               type="text"
@@ -452,11 +456,11 @@ export function OrderCardsTab({
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-              คำอธิบายสั้น (ภาษาไทย)
+              {t.thaiHintLabel}
             </label>
             <input
               type="text"
-              placeholder="ใช้เวลาสั่งอาหารที่ไม่ต้องการไข่"
+              placeholder={t.thaiHintPlaceholder}
               value={form.thaiHint}
               onChange={(e) =>
                 setForm((f) => ({ ...f, thaiHint: e.target.value }))
@@ -475,7 +479,7 @@ export function OrderCardsTab({
               className="w-4 h-4 rounded accent-[#C83E2B]"
             />
             <span className="text-xs font-medium text-stone-700 dark:text-zinc-300">
-              ปักหมุดไว้ด้านบน (การ์ดหลัก)
+              {t.pinCardLabel}
             </span>
           </label>
 
@@ -485,7 +489,7 @@ export function OrderCardsTab({
                 type="button"
                 onClick={() => handleDelete(editingCard.id)}
                 className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
-                aria-label="ลบการ์ด"
+                aria-label={t.delete}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -494,7 +498,7 @@ export function OrderCardsTab({
               type="submit"
               className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white"
             >
-              {editingCard ? 'บันทึกการแก้ไข' : 'เพิ่มการ์ด'}
+              {editingCard ? t.saveChanges : t.addCard}
             </button>
           </div>
         </form>

@@ -13,6 +13,7 @@ import type {
   AppData,
   BudgetState,
   ChecklistItem,
+  CustomCategory,
   ItineraryDay,
   OrderCard,
   TabId,
@@ -20,7 +21,13 @@ import type {
 import { STORAGE_KEY, createMockData } from './data/mockData';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useTheme } from './hooks/useTheme';
+import { useLang } from './hooks/useLang';
 import { useCloudSync } from './hooks/useCloudSync';
+import { useT } from './i18n';
+import {
+  DEFAULT_BUDGET_CATEGORIES,
+  DEFAULT_ITINERARY_CATEGORIES,
+} from './utils/categories';
 import { isValidAppData, sanitizeAppData } from './utils/storage';
 import { ItineraryTab } from './components/ItineraryTab';
 import { OrderCardsTab } from './components/OrderCardsTab';
@@ -36,6 +43,8 @@ const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
 ];
 
 export function App() {
+  const { lang, setLang, toggleLang } = useLang();
+  const t = useT(lang);
   const toastTimerRef = useRef<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -59,8 +68,8 @@ export function App() {
   }, []);
 
   const handleStorageError = useCallback(() => {
-    showToast('พื้นที่จัดเก็บในเครื่องเต็ม บันทึกข้อมูลไม่สำเร็จ');
-  }, [showToast]);
+    showToast(t.storageFullError);
+  }, [showToast, t.storageFullError]);
 
   const [data, setData, resetData] = useLocalStorage<AppData>(
     STORAGE_KEY,
@@ -97,6 +106,7 @@ export function App() {
 
   const cloudSync = useCloudSync({
     data,
+    lang,
     isOnline,
     onApplyCloudData: handleApplyCloudData,
     onNotify: showToast,
@@ -104,10 +114,32 @@ export function App() {
 
   const { markLocalChange } = cloudSync;
 
+  const itineraryCategories =
+    data.itineraryCategories && data.itineraryCategories.length > 0
+      ? data.itineraryCategories
+      : DEFAULT_ITINERARY_CATEGORIES;
+
+  const budgetCategories =
+    data.budgetCategories && data.budgetCategories.length > 0
+      ? data.budgetCategories
+      : DEFAULT_BUDGET_CATEGORIES;
+
   const updateItinerary = useCallback(
     (itinerary: ItineraryDay[]) => {
       markLocalChange();
       setData((prev) => ({ ...prev, itinerary }));
+    },
+    [markLocalChange, setData]
+  );
+
+  const updateItineraryWithCategories = useCallback(
+    (itinerary: ItineraryDay[], nextCategories: CustomCategory[]) => {
+      markLocalChange();
+      setData((prev) => ({
+        ...prev,
+        itinerary,
+        itineraryCategories: nextCategories,
+      }));
     },
     [markLocalChange, setData]
   );
@@ -124,6 +156,18 @@ export function App() {
     (budget: BudgetState) => {
       markLocalChange();
       setData((prev) => ({ ...prev, budget }));
+    },
+    [markLocalChange, setData]
+  );
+
+  const updateBudgetWithCategories = useCallback(
+    (budget: BudgetState, nextCategories: CustomCategory[]) => {
+      markLocalChange();
+      setData((prev) => ({
+        ...prev,
+        budget,
+        budgetCategories: nextCategories,
+      }));
     },
     [markLocalChange, setData]
   );
@@ -155,9 +199,9 @@ export function App() {
       if (!cleaned) return;
       markLocalChange();
       setData((prev) => ({ ...prev, tripName: cleaned }));
-      showToast('อัปเดตชื่อทริปแล้ว');
+      showToast(t.tripNameUpdated);
     },
-    [markLocalChange, setData, showToast]
+    [markLocalChange, setData, showToast, t.tripNameUpdated]
   );
 
   const handleClearTripData = useCallback(() => {
@@ -169,7 +213,7 @@ export function App() {
           id: `day-${Date.now()}`,
           label: 'Day 1',
           date: '',
-          title: 'แผนการเดินทาง',
+          title: t.defaultDayTitle,
           items: [],
         },
       ],
@@ -179,8 +223,8 @@ export function App() {
       },
       checklist: prev.checklist.map((item) => ({ ...item, checked: false })),
     }));
-    showToast('ล้างแผนและรายจ่ายแล้ว พร้อมเริ่มทริปใหม่');
-  }, [markLocalChange, setData, showToast]);
+    showToast(t.clearTripToast);
+  }, [markLocalChange, setData, showToast, t.clearTripToast, t.defaultDayTitle]);
 
   const handleCloseSettings = useCallback(() => {
     setIsSettingsOpen(false);
@@ -195,7 +239,7 @@ export function App() {
             type="button"
             onClick={() => setIsSettingsOpen(true)}
             className="flex items-center gap-2.5 min-w-0 text-left group"
-            aria-label="แก้ไขชื่อทริปและตั้งค่า"
+            aria-label={t.editTripSettingsAria}
           >
             <img
               src="./favicon.svg"
@@ -217,18 +261,26 @@ export function App() {
                     lang="en"
                     className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-medium"
                   >
-                    Offline
+                    {t.offlineBadge}
                   </span>
                 )}
               </div>
             </div>
           </button>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleLang}
+              aria-label="Switch language"
+              className="px-2 py-1.5 rounded-lg text-[11px] font-bold tracking-wide text-stone-600 hover:bg-stone-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800/80 transition-colors"
+            >
+              {lang === 'th' ? 'EN' : 'TH'}
+            </button>
             <button
               type="button"
               onClick={toggleQuick}
-              aria-label="สลับโหมดสว่าง/มืด"
+              aria-label={t.toggleThemeAria}
               className="p-2.5 rounded-xl text-stone-600 hover:bg-stone-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800/80 transition-colors"
             >
               {isDark ? (
@@ -240,7 +292,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
-              aria-label="ตั้งค่าและสำรองข้อมูล"
+              aria-label={t.openSettingsAria}
               className="relative p-2.5 rounded-xl text-stone-600 hover:bg-stone-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800/80 transition-colors"
             >
               <Settings className="w-[18px] h-[18px]" />
@@ -260,14 +312,18 @@ export function App() {
       <main className="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-28">
         {activeTab === 'itinerary' && (
           <ItineraryTab
+            lang={lang}
             days={data.itinerary}
+            categories={itineraryCategories}
             onChange={updateItinerary}
+            onChangeWithCategories={updateItineraryWithCategories}
             onNotify={showToast}
           />
         )}
 
         {activeTab === 'order-cards' && (
           <OrderCardsTab
+            lang={lang}
             cards={data.orderCards}
             onChange={updateOrderCards}
             onNotify={showToast}
@@ -276,14 +332,18 @@ export function App() {
 
         {activeTab === 'budget' && (
           <BudgetTab
+            lang={lang}
             budget={data.budget}
+            categories={budgetCategories}
             onChange={updateBudget}
+            onChangeWithCategories={updateBudgetWithCategories}
             onNotify={showToast}
           />
         )}
 
         {activeTab === 'checklist' && (
           <ChecklistTab
+            lang={lang}
             items={data.checklist}
             onChange={updateChecklist}
             onNotify={showToast}
@@ -336,6 +396,8 @@ export function App() {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={handleCloseSettings}
+        lang={lang}
+        onLangChange={setLang}
         themePreference={preference}
         onThemeChange={setPreference}
         isOnline={isOnline}

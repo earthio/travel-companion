@@ -2,20 +2,31 @@ export type TabId = 'itinerary' | 'order-cards' | 'budget' | 'checklist';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
-export type ItineraryCategory =
-  | 'transport'
-  | 'sightseeing'
-  | 'food'
-  | 'shopping'
-  | 'hotel'
-  | 'ticket';
+export type Lang = 'th' | 'en';
+
+export type CategoryColorKey =
+  | 'vermilion'
+  | 'indigo'
+  | 'amber'
+  | 'violet'
+  | 'emerald'
+  | 'rose'
+  | 'sky'
+  | 'slate';
+
+export interface CustomCategory {
+  id: string;
+  label: string;
+  labelEn?: string;
+  color: CategoryColorKey;
+}
 
 export interface ItineraryItem {
   id: string;
   time: string;
   title: string;
   area: string;
-  category: ItineraryCategory;
+  category: string;
   mapsUrl: string;
   bookingRef?: string;
   notes?: string;
@@ -41,18 +52,11 @@ export interface OrderCard {
   emoji?: string;
 }
 
-export type ExpenseCategory =
-  | 'food'
-  | 'transport'
-  | 'shopping'
-  | 'ticket'
-  | 'other';
-
 export interface Expense {
   id: string;
   title: string;
   amountJpy: number;
-  category: ExpenseCategory;
+  category: string;
   createdAt: string;
 }
 
@@ -78,7 +82,9 @@ export interface ChecklistItem {
 export interface AppData {
   tripName: string;
   itinerary: ItineraryDay[];
+  itineraryCategories?: CustomCategory[];
   orderCards: OrderCard[];
   budget: BudgetState;
+  budgetCategories?: CustomCategory[];
   checklist: ChecklistItem[];
 }
