@@ -12,6 +12,7 @@ import type { AppData, TabId } from './types';
 import { STORAGE_KEY, createMockData } from './data/mockData';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useTheme } from './hooks/useTheme';
+import { useCloudSync } from './hooks/useCloudSync';
 import { ItineraryTab } from './components/ItineraryTab';
 import { OrderCardsTab } from './components/OrderCardsTab';
 import { BudgetTab } from './components/BudgetTab';
@@ -56,6 +57,28 @@ export function App() {
     }, 2200);
   }, []);
 
+  const handleApplyCloudData = useCallback(
+    (cloudData: AppData) => {
+      setData(cloudData);
+    },
+    [setData]
+  );
+
+  const cloudSync = useCloudSync({
+    data,
+    isOnline,
+    onApplyCloudData: handleApplyCloudData,
+    onNotify: showToast,
+  });
+
+  const updateData = useCallback(
+    (updater: (prev: AppData) => AppData) => {
+      cloudSync.markLocalChange();
+      setData(updater);
+    },
+    [cloudSync, setData]
+  );
+
   return (
     <div className="min-h-dvh flex flex-col bg-[#F7F7F5] dark:bg-[#0F1115] text-stone-900 dark:text-zinc-100">
       {/* Sticky Translucent Header */}
@@ -99,9 +122,16 @@ export function App() {
               type="button"
               onClick={() => setIsSettingsOpen(true)}
               aria-label="ตั้งค่าและสำรองข้อมูล"
-              className="p-2.5 rounded-xl text-stone-600 hover:bg-stone-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800/80 transition-colors"
+              className="relative p-2.5 rounded-xl text-stone-600 hover:bg-stone-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800/80 transition-colors"
             >
               <Settings className="w-[18px] h-[18px]" />
+              {cloudSync.isConnected && (
+                <span
+                  className={`absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-[#F7F7F5] dark:ring-[#0F1115] ${
+                    cloudSync.isSyncing ? 'animate-pulse' : ''
+                  }`}
+                />
+              )}
             </button>
           </div>
         </div>
@@ -112,7 +142,7 @@ export function App() {
         {activeTab === 'itinerary' && (
           <ItineraryTab
             days={data.itinerary}
-            onChange={(itinerary) => setData((prev) => ({ ...prev, itinerary }))}
+            onChange={(itinerary) => updateData((prev) => ({ ...prev, itinerary }))}
             onNotify={showToast}
           />
         )}
@@ -121,7 +151,7 @@ export function App() {
           <OrderCardsTab
             cards={data.orderCards}
             onChange={(orderCards) =>
-              setData((prev) => ({ ...prev, orderCards }))
+              updateData((prev) => ({ ...prev, orderCards }))
             }
             onNotify={showToast}
           />
@@ -130,7 +160,7 @@ export function App() {
         {activeTab === 'budget' && (
           <BudgetTab
             budget={data.budget}
-            onChange={(budget) => setData((prev) => ({ ...prev, budget }))}
+            onChange={(budget) => updateData((prev) => ({ ...prev, budget }))}
             onNotify={showToast}
           />
         )}
@@ -139,7 +169,7 @@ export function App() {
           <ChecklistTab
             items={data.checklist}
             onChange={(checklist) =>
-              setData((prev) => ({ ...prev, checklist }))
+              updateData((prev) => ({ ...prev, checklist }))
             }
             onNotify={showToast}
           />
@@ -195,8 +225,15 @@ export function App() {
         onThemeChange={setPreference}
         isOnline={isOnline}
         data={data}
-        onImportData={(next) => resetData(next)}
-        onResetData={() => resetData(createMockData())}
+        cloudSync={cloudSync}
+        onImportData={(next) => {
+          cloudSync.markLocalChange();
+          resetData(next);
+        }}
+        onResetData={() => {
+          cloudSync.markLocalChange();
+          resetData(createMockData());
+        }}
         onNotify={showToast}
       />
     </div>
