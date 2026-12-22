@@ -237,6 +237,16 @@ export function BudgetTab({ budget, onChange, onNotify }: BudgetTabProps) {
     onNotify('ลบรายการแล้ว');
   }
 
+  function handleClearAllExpenses() {
+    if (budget.expenses.length === 0) return;
+    if (!window.confirm('ต้องการล้างรายการค่าใช้จ่ายทั้งหมดใช่ไหม?')) return;
+    onChange({
+      ...budget,
+      expenses: [],
+    });
+    onNotify('ล้างรายการค่าใช้จ่ายทั้งหมดแล้ว');
+  }
+
   const ratePer100 = (budget.exchangeRate * 100).toFixed(2);
 
   return (
@@ -444,9 +454,20 @@ export function BudgetTab({ budget, onChange, onNotify }: BudgetTabProps) {
 
       {/* Expense List */}
       <div className="space-y-2.5">
-        <h3 className="text-xs font-semibold text-stone-500 dark:text-zinc-400 px-1">
-          รายการล่าสุด ({budget.expenses.length})
-        </h3>
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-xs font-semibold text-stone-500 dark:text-zinc-400">
+            รายการล่าสุด ({budget.expenses.length})
+          </h3>
+          {budget.expenses.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearAllExpenses}
+              className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+            >
+              ล้างรายการทั้งหมด
+            </button>
+          )}
+        </div>
         {budget.expenses.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-stone-300 dark:border-zinc-700 p-6 text-center text-sm text-stone-500 dark:text-zinc-400">
             ยังไม่มีรายการค่าใช้จ่าย

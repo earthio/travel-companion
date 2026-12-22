@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   CheckSquare,
+  Edit2,
   Languages,
   Moon,
   Settings,
@@ -148,6 +149,39 @@ export function App() {
     resetData(createMockData());
   }, [markLocalChange, resetData]);
 
+  const updateTripName = useCallback(
+    (tripName: string) => {
+      const cleaned = tripName.trim();
+      if (!cleaned) return;
+      markLocalChange();
+      setData((prev) => ({ ...prev, tripName: cleaned }));
+      showToast('อัปเดตชื่อทริปแล้ว');
+    },
+    [markLocalChange, setData, showToast]
+  );
+
+  const handleClearTripData = useCallback(() => {
+    markLocalChange();
+    setData((prev) => ({
+      ...prev,
+      itinerary: [
+        {
+          id: `day-${Date.now()}`,
+          label: 'Day 1',
+          date: '',
+          title: 'แผนการเดินทาง',
+          items: [],
+        },
+      ],
+      budget: {
+        ...prev.budget,
+        expenses: [],
+      },
+      checklist: prev.checklist.map((item) => ({ ...item, checked: false })),
+    }));
+    showToast('ล้างแผนและรายจ่ายแล้ว พร้อมเริ่มทริปใหม่');
+  }, [markLocalChange, setData, showToast]);
+
   const handleCloseSettings = useCallback(() => {
     setIsSettingsOpen(false);
   }, []);
@@ -157,7 +191,12 @@ export function App() {
       {/* Sticky Translucent Header */}
       <header className="sticky top-0 z-30 glass-bar border-b border-[#E8E6E1]/80 dark:border-[#262A34]/80 pt-safe">
         <div className="max-w-lg mx-auto px-4 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            className="flex items-center gap-2.5 min-w-0 text-left group"
+            aria-label="แก้ไขชื่อทริปและตั้งค่า"
+          >
             <img
               src="./favicon.svg"
               alt="Travel Companion"
@@ -170,8 +209,9 @@ export function App() {
               >
                 Travel Companion
               </h1>
-              <div className="flex items-center gap-1.5 text-[11px] text-stone-500 dark:text-zinc-400 leading-tight">
+              <div className="flex items-center gap-1 text-[11px] text-stone-500 dark:text-zinc-400 leading-tight">
                 <span className="truncate">{data.tripName}</span>
+                <Edit2 className="w-2.5 h-2.5 shrink-0 opacity-60 group-hover:opacity-100 transition-opacity" />
                 {!isOnline && (
                   <span
                     lang="en"
@@ -182,7 +222,7 @@ export function App() {
                 )}
               </div>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1 shrink-0">
             <button
@@ -301,6 +341,8 @@ export function App() {
         isOnline={isOnline}
         data={data}
         cloudSync={cloudSync}
+        onUpdateTripName={updateTripName}
+        onClearTripData={handleClearTripData}
         onImportData={handleImportData}
         onResetData={handleResetData}
         onNotify={showToast}
