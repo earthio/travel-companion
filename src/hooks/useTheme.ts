@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { ThemePreference } from '../types';
 import { THEME_STORAGE_KEY } from '../data/mockData';
+import { readStorage, writeStorage } from '../utils/storage';
 
 function getSystemPrefersDark(): boolean {
   if (typeof window === 'undefined') return false;
@@ -9,13 +10,9 @@ function getSystemPrefersDark(): boolean {
 
 export function useTheme() {
   const [preference, setPreferenceState] = useState<ThemePreference>(() => {
-    try {
-      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (stored === 'light' || stored === 'dark' || stored === 'system') {
-        return stored;
-      }
-    } catch {
-      // Ignore storage errors
+    const stored = readStorage(THEME_STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark' || stored === 'system') {
+      return stored;
     }
     return 'system';
   });
@@ -35,12 +32,11 @@ export function useTheme() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, preference);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [isDark, preference]);
+  }, [isDark]);
+
+  useEffect(() => {
+    writeStorage(THEME_STORAGE_KEY, preference);
+  }, [preference]);
 
   const setPreference = useCallback((next: ThemePreference) => {
     setPreferenceState(next);
@@ -48,7 +44,8 @@ export function useTheme() {
 
   const toggleQuick = useCallback(() => {
     setPreferenceState((prev) => {
-      const currentlyDark = prev === 'dark' || (prev === 'system' && getSystemPrefersDark());
+      const currentlyDark =
+        prev === 'dark' || (prev === 'system' && getSystemPrefersDark());
       return currentlyDark ? 'light' : 'dark';
     });
   }, []);

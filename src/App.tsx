@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   CheckSquare,
@@ -8,11 +8,19 @@ import {
   Sun,
   Wallet,
 } from 'lucide-react';
-import type { AppData, TabId } from './types';
+import type {
+  AppData,
+  BudgetState,
+  ChecklistItem,
+  ItineraryDay,
+  OrderCard,
+  TabId,
+} from './types';
 import { STORAGE_KEY, createMockData } from './data/mockData';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useTheme } from './hooks/useTheme';
 import { useCloudSync } from './hooks/useCloudSync';
+import { isValidAppData, sanitizeAppData } from './utils/storage';
 import { ItineraryTab } from './components/ItineraryTab';
 import { OrderCardsTab } from './components/OrderCardsTab';
 import { BudgetTab } from './components/BudgetTab';
@@ -27,9 +35,39 @@ const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
 ];
 
 export function App() {
+  const toastTimerRef = useRef<number | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast(message);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleStorageError = useCallback(() => {
+    showToast('พื้นที่จัดเก็บในเครื่องเต็ม บันทึกข้อมูลไม่สำเร็จ');
+  }, [showToast]);
+
   const [data, setData, resetData] = useLocalStorage<AppData>(
     STORAGE_KEY,
-    createMockData
+    createMockData,
+    {
+      validator: isValidAppData,
+      onWriteError: handleStorageError,
+    }
   );
   const { preference, setPreference, isDark, toggleQuick } = useTheme();
   const [activeTab, setActiveTab] = useState<TabId>('itinerary');
@@ -37,7 +75,6 @@ export function App() {
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -50,16 +87,9 @@ export function App() {
     };
   }, []);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === message ? null : prev));
-    }, 2200);
-  }, []);
-
   const handleApplyCloudData = useCallback(
     (cloudData: AppData) => {
-      setData(cloudData);
+      setData(sanitizeAppData(cloudData));
     },
     [setData]
   );
@@ -71,13 +101,56 @@ export function App() {
     onNotify: showToast,
   });
 
-  const updateData = useCallback(
-    (updater: (prev: AppData) => AppData) => {
-      cloudSync.markLocalChange();
-      setData(updater);
+  const { markLocalChange } = cloudSync;
+
+  const updateItinerary = useCallback(
+    (itinerary: ItineraryDay[]) => {
+      markLocalChange();
+      setData((prev) => ({ ...prev, itinerary }));
     },
-    [cloudSync, setData]
+    [markLocalChange, setData]
   );
+
+  const updateOrderCards = useCallback(
+    (orderCards: OrderCard[]) => {
+      markLocalChange();
+      setData((prev) => ({ ...prev, orderCards }));
+    },
+    [markLocalChange, setData]
+  );
+
+  const updateBudget = useCallback(
+    (budget: BudgetState) => {
+      markLocalChange();
+      setData((prev) => ({ ...prev, budget }));
+    },
+    [markLocalChange, setData]
+  );
+
+  const updateChecklist = useCallback(
+    (checklist: ChecklistItem[]) => {
+      markLocalChange();
+      setData((prev) => ({ ...prev, checklist }));
+    },
+    [markLocalChange, setData]
+  );
+
+  const handleImportData = useCallback(
+    (next: AppData) => {
+      markLocalChange();
+      resetData(sanitizeAppData(next));
+    },
+    [markLocalChange, resetData]
+  );
+
+  const handleResetData = useCallback(() => {
+    markLocalChange();
+    resetData(createMockData());
+  }, [markLocalChange, resetData]);
+
+  const handleCloseSettings = useCallback(() => {
+    setIsSettingsOpen(false);
+  }, []);
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#F7F7F5] dark:bg-[#0F1115] text-stone-900 dark:text-zinc-100">
@@ -91,13 +164,19 @@ export function App() {
               className="w-8 h-8 rounded-xl shadow-sm shrink-0"
             />
             <div className="min-w-0">
-              <h1 className="text-[15px] font-bold leading-tight tracking-tight truncate">
+              <h1
+                lang="en"
+                className="text-[15px] font-bold leading-tight tracking-tight truncate"
+              >
                 Travel Companion
               </h1>
               <div className="flex items-center gap-1.5 text-[11px] text-stone-500 dark:text-zinc-400 leading-tight">
                 <span className="truncate">{data.tripName}</span>
                 {!isOnline && (
-                  <span className="shrink-0 px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-medium">
+                  <span
+                    lang="en"
+                    className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-medium"
+                  >
                     Offline
                   </span>
                 )}
@@ -142,7 +221,7 @@ export function App() {
         {activeTab === 'itinerary' && (
           <ItineraryTab
             days={data.itinerary}
-            onChange={(itinerary) => updateData((prev) => ({ ...prev, itinerary }))}
+            onChange={updateItinerary}
             onNotify={showToast}
           />
         )}
@@ -150,9 +229,7 @@ export function App() {
         {activeTab === 'order-cards' && (
           <OrderCardsTab
             cards={data.orderCards}
-            onChange={(orderCards) =>
-              updateData((prev) => ({ ...prev, orderCards }))
-            }
+            onChange={updateOrderCards}
             onNotify={showToast}
           />
         )}
@@ -160,7 +237,7 @@ export function App() {
         {activeTab === 'budget' && (
           <BudgetTab
             budget={data.budget}
-            onChange={(budget) => updateData((prev) => ({ ...prev, budget }))}
+            onChange={updateBudget}
             onNotify={showToast}
           />
         )}
@@ -168,9 +245,7 @@ export function App() {
         {activeTab === 'checklist' && (
           <ChecklistTab
             items={data.checklist}
-            onChange={(checklist) =>
-              updateData((prev) => ({ ...prev, checklist }))
-            }
+            onChange={updateChecklist}
             onNotify={showToast}
           />
         )}
@@ -199,7 +274,7 @@ export function App() {
                 <Icon
                   className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
                 />
-                <span className="text-[11px] font-medium leading-none">
+                <span lang="en" className="text-[11px] font-medium leading-none">
                   {tab.label}
                 </span>
               </button>
@@ -220,20 +295,14 @@ export function App() {
       {/* Settings & Backup Modal */}
       <SettingsModal
         isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
+        onClose={handleCloseSettings}
         themePreference={preference}
         onThemeChange={setPreference}
         isOnline={isOnline}
         data={data}
         cloudSync={cloudSync}
-        onImportData={(next) => {
-          cloudSync.markLocalChange();
-          resetData(next);
-        }}
-        onResetData={() => {
-          cloudSync.markLocalChange();
-          resetData(createMockData());
-        }}
+        onImportData={handleImportData}
+        onResetData={handleResetData}
         onNotify={showToast}
       />
     </div>

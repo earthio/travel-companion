@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Check,
   FileText,
@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { ChecklistCategory, ChecklistItem } from '../types';
+import { createId } from '../utils/storage';
 
 interface ChecklistTabProps {
   items: ChecklistItem[];
@@ -33,7 +34,27 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
   const [categoryInput, setCategoryInput] =
     useState<ChecklistCategory>('documents');
 
-  const checkedCount = items.filter((i) => i.checked).length;
+  const { grouped, checkedCount } = useMemo(() => {
+    const map: Record<ChecklistCategory, { items: ChecklistItem[]; done: number }> = {
+      documents: { items: [], done: 0 },
+      clothing: { items: [], done: 0 },
+      electronics: { items: [], done: 0 },
+      toiletries: { items: [], done: 0 },
+    };
+    let doneTotal = 0;
+
+    for (const item of items) {
+      const bucket = map[item.category] ?? map.documents;
+      bucket.items.push(item);
+      if (item.checked) {
+        bucket.done += 1;
+        doneTotal += 1;
+      }
+    }
+
+    return { grouped: map, checkedCount: doneTotal };
+  }, [items]);
+
   const progress = items.length > 0 ? (checkedCount / items.length) * 100 : 0;
 
   function handleToggle(id: string) {
@@ -48,7 +69,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
     e.preventDefault();
     if (!labelInput.trim()) return;
     const newItem: ChecklistItem = {
-      id: `cl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: createId('cl'),
       label: labelInput.trim(),
       category: categoryInput,
       checked: false,
@@ -116,11 +137,11 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
             placeholder="เพิ่มของที่ต้องเตรียม..."
             value={labelInput}
             onChange={(e) => setLabelInput(e.target.value)}
-            className="flex-1 min-w-0 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+            className="flex-1 min-w-0 h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
           />
           <button
             type="submit"
-            className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] px-3.5 py-2.5 text-xs font-semibold text-white"
+            className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] px-3.5 h-11 text-xs font-semibold text-white"
           >
             <Plus className="w-4 h-4" />
             เพิ่ม
@@ -152,8 +173,7 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
       <div className="space-y-3">
         {CATEGORIES.map((cat) => {
           const Icon = cat.icon;
-          const groupItems = items.filter((i) => i.category === cat.id);
-          const groupDone = groupItems.filter((i) => i.checked).length;
+          const bucket = grouped[cat.id];
 
           return (
             <section
@@ -168,17 +188,17 @@ export function ChecklistTab({ items, onChange, onNotify }: ChecklistTabProps) {
                   </h3>
                 </div>
                 <span className="text-xs font-medium tabular-nums text-stone-400 dark:text-zinc-500">
-                  {groupDone}/{groupItems.length}
+                  {bucket.done}/{bucket.items.length}
                 </span>
               </div>
 
-              {groupItems.length === 0 ? (
+              {bucket.items.length === 0 ? (
                 <p className="px-4 py-3 text-xs text-stone-400 dark:text-zinc-500">
                   ยังไม่มีรายการในหมวดนี้
                 </p>
               ) : (
                 <ul className="divide-y divide-stone-100 dark:divide-zinc-800/70">
-                  {groupItems.map((item) => (
+                  {bucket.items.map((item) => (
                     <li
                       key={item.id}
                       className="flex items-center gap-3 px-4 py-3 hover:bg-stone-50/70 dark:hover:bg-zinc-900/40 transition-colors"

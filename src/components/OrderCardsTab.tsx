@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Edit2,
   Maximize2,
@@ -10,15 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import type { OrderCard } from '../types';
+import { createId } from '../utils/storage';
+import { BottomSheet } from './BottomSheet';
 
 interface OrderCardsTabProps {
   cards: OrderCard[];
   onChange: (next: OrderCard[]) => void;
   onNotify: (message: string) => void;
-}
-
-function createId() {
-  return `oc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 export function OrderCardsTab({
@@ -42,8 +40,15 @@ export function OrderCardsTab({
     pinned: false,
   });
 
-  const pinnedCards = cards.filter((c) => c.pinned);
-  const otherCards = cards.filter((c) => !c.pinned);
+  const { pinnedCards, otherCards } = useMemo(() => {
+    const pinned: OrderCard[] = [];
+    const others: OrderCard[] = [];
+    for (const card of cards) {
+      if (card.pinned) pinned.push(card);
+      else others.push(card);
+    }
+    return { pinnedCards: pinned, otherCards: others };
+  }, [cards]);
 
   function openFullscreen(card: OrderCard) {
     setActiveCard(card);
@@ -84,7 +89,7 @@ export function OrderCardsTab({
     if (!form.thaiTitle.trim() || !form.japaneseText.trim()) return;
 
     const payload: OrderCard = {
-      id: editingCard ? editingCard.id : createId(),
+      id: editingCard ? editingCard.id : createId('oc'),
       thaiTitle: form.thaiTitle.trim(),
       thaiHint: form.thaiHint.trim() || undefined,
       japaneseText: form.japaneseText.trim(),
@@ -168,16 +173,14 @@ export function OrderCardsTab({
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => openEdit(card, e)}
-                      className="p-2 rounded-xl text-stone-400 hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                      aria-label="แก้ไขการ์ด"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => openEdit(card, e)}
+                    className="shrink-0 p-2 rounded-xl text-stone-400 hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    aria-label="แก้ไขการ์ด"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
                 </div>
 
                 <div className="mt-3 rounded-xl bg-[#FAF8F5] dark:bg-zinc-900/80 border border-[#E8E6E1] dark:border-[#262A34] px-3.5 py-3">
@@ -362,160 +365,140 @@ export function OrderCardsTab({
         </div>
       )}
 
-      {/* Add / Edit Modal */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fade-in"
-          onClick={() => setIsModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-[#181B22] border-t border-[#E8E6E1] dark:border-[#262A34] p-5 pb-8 max-h-[90dvh] overflow-y-auto animate-slide-up"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold text-stone-900 dark:text-zinc-100">
-                {editingCard ? 'แก้ไข Order Card' : 'เพิ่ม Order Card ใหม่'}
-              </h3>
+      {/* Add / Edit Bottom Sheet */}
+      <BottomSheet
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingCard ? 'แก้ไข Order Card' : 'เพิ่ม Order Card ใหม่'}
+      >
+        <form onSubmit={handleSave} className="space-y-3.5">
+          <div className="grid grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+                ไอคอน
+              </label>
+              <input
+                type="text"
+                maxLength={4}
+                value={form.emoji}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, emoji: e.target.value }))
+                }
+                className="w-full h-11 text-center rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-2 text-lg"
+              />
+            </div>
+            <div className="col-span-3">
+              <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+                ชื่อการ์ด (ภาษาไทย) *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="เช่น ไม่ใส่ไข่"
+                value={form.thaiTitle}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, thaiTitle: e.target.value }))
+                }
+                className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              ข้อความภาษาญี่ปุ่น (ตัวใหญ่) *
+            </label>
+            <textarea
+              rows={2}
+              required
+              placeholder="เช่น 卵抜きでお願いします"
+              value={form.japaneseText}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, japaneseText: e.target.value }))
+              }
+              className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-base font-medium text-stone-900 dark:text-zinc-100 resize-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              ข้อความเสริมภาษาญี่ปุ่น (ถ้ามี)
+            </label>
+            <input
+              type="text"
+              placeholder="เช่น アレルギーがあります"
+              value={form.japaneseSubtext}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, japaneseSubtext: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              คำอ่าน Romaji (ถ้ามี)
+            </label>
+            <input
+              type="text"
+              placeholder="Tamago nuki de onegai shimasu"
+              value={form.romaji}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, romaji: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              คำอธิบายสั้น (ภาษาไทย)
+            </label>
+            <input
+              type="text"
+              placeholder="ใช้เวลาสั่งอาหารที่ไม่ต้องการไข่"
+              value={form.thaiHint}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, thaiHint: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100"
+            />
+          </div>
+
+          <label className="flex items-center gap-2.5 pt-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.pinned}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, pinned: e.target.checked }))
+              }
+              className="w-4 h-4 rounded accent-[#C83E2B]"
+            />
+            <span className="text-xs font-medium text-stone-700 dark:text-zinc-300">
+              ปักหมุดไว้ด้านบน (การ์ดหลัก)
+            </span>
+          </label>
+
+          <div className="flex items-center gap-2 pt-2">
+            {editingCard && (
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-2 -mr-2 rounded-full text-stone-400 hover:bg-stone-100 dark:hover:bg-zinc-800"
-                aria-label="ปิด"
+                onClick={() => handleDelete(editingCard.id)}
+                className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
+                aria-label="ลบการ์ด"
               >
-                <X className="w-5 h-5" />
+                <Trash2 className="w-4 h-4" />
               </button>
-            </div>
-
-            <form onSubmit={handleSave} className="space-y-3.5">
-              <div className="grid grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                    ไอคอน
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={4}
-                    value={form.emoji}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, emoji: e.target.value }))
-                    }
-                    className="w-full text-center rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-2 py-2.5 text-lg"
-                  />
-                </div>
-                <div className="col-span-3">
-                  <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                    ชื่อการ์ด (ภาษาไทย) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="เช่น ไม่ใส่ไข่"
-                    value={form.thaiTitle}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, thaiTitle: e.target.value }))
-                    }
-                    className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  ข้อความภาษาญี่ปุ่น (ตัวใหญ่) *
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="เช่น 卵抜きでお願いします"
-                  value={form.japaneseText}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, japaneseText: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-base font-medium text-stone-900 dark:text-zinc-100 resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  ข้อความเสริมภาษาญี่ปุ่น (ถ้ามี)
-                </label>
-                <input
-                  type="text"
-                  placeholder="เช่น アレルギーがあります"
-                  value={form.japaneseSubtext}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, japaneseSubtext: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  คำอ่าน Romaji (ถ้ามี)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Tamago nuki de onegai shimasu"
-                  value={form.romaji}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, romaji: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  คำอธิบายสั้น (ภาษาไทย)
-                </label>
-                <input
-                  type="text"
-                  placeholder="ใช้เวลาสั่งอาหารที่ไม่ต้องการไข่"
-                  value={form.thaiHint}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, thaiHint: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100"
-                />
-              </div>
-
-              <label className="flex items-center gap-2.5 pt-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={form.pinned}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, pinned: e.target.checked }))
-                  }
-                  className="w-4 h-4 rounded accent-[#C83E2B]"
-                />
-                <span className="text-xs font-medium text-stone-700 dark:text-zinc-300">
-                  ปักหมุดไว้ด้านบน (การ์ดหลัก)
-                </span>
-              </label>
-
-              <div className="flex items-center gap-2 pt-2">
-                {editingCard && (
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(editingCard.id)}
-                    className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
-                    aria-label="ลบการ์ด"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white"
-                >
-                  {editingCard ? 'บันทึกการแก้ไข' : 'เพิ่มการ์ด'}
-                </button>
-              </div>
-            </form>
+            )}
+            <button
+              type="submit"
+              className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white"
+            >
+              {editingCard ? 'บันทึกการแก้ไข' : 'เพิ่มการ์ด'}
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </BottomSheet>
     </div>
   );
 }

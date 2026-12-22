@@ -1,20 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Copy,
   Edit2,
   ExternalLink,
   MapPin,
   Plus,
   Trash2,
-  X,
 } from 'lucide-react';
 import type {
   ItineraryCategory,
   ItineraryDay,
   ItineraryItem,
 } from '../types';
-import { buildGoogleMapsSearchUrl } from '../data/mockData';
+import {
+  copyToClipboard,
+  createId,
+  sanitizeExternalUrl,
+} from '../utils/storage';
+import { BottomSheet } from './BottomSheet';
 
 interface ItineraryTabProps {
   days: ItineraryDay[];
@@ -58,13 +63,10 @@ const CATEGORY_META: Record<
   },
 };
 
-function createId(prefix: string) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-}
-
 export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   // Activity modal state
   const [editingItem, setEditingItem] = useState<ItineraryItem | null>(null);
@@ -88,6 +90,14 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
     title: '',
   });
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   const activeDay = days.find((d) => d.id === selectedDayId) ?? days[0];
 
   const completedCount = activeDay
@@ -95,22 +105,19 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
     : 0;
 
   async function handleCopyRef(id: string, ref: string) {
-    try {
-      await navigator.clipboard.writeText(ref);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = ref;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
+    const ok = await copyToClipboard(ref);
+    if (!ok) {
+      onNotify('ไม่สามารถคัดลอกได้ กรุณาคัดลอกเอง');
+      return;
+    }
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
     }
     setCopiedId(id);
     onNotify(`คัดลอก ${ref} แล้ว`);
-    window.setTimeout(() => {
+    copyTimerRef.current = window.setTimeout(() => {
       setCopiedId((prev) => (prev === id ? null : prev));
+      copyTimerRef.current = null;
     }, 1800);
   }
 
@@ -163,9 +170,10 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
     e.preventDefault();
     if (!activeDay || !itemForm.title.trim()) return;
 
-    const cleanMaps =
-      itemForm.mapsUrl.trim() ||
-      buildGoogleMapsSearchUrl(`${itemForm.title} ${itemForm.area}`.trim());
+    const cleanMaps = sanitizeExternalUrl(
+      itemForm.mapsUrl,
+      `${itemForm.title} ${itemForm.area}`.trim()
+    );
 
     const payload: ItineraryItem = {
       id: editingItem ? editingItem.id : createId('item'),
@@ -393,8 +401,12 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       ) : (
         <div className="space-y-3">
           {activeDay?.items.map((item) => {
-            const cat = CATEGORY_META[item.category];
+            const cat = CATEGORY_META[item.category] ?? CATEGORY_META.sightseeing;
             const isCopied = copiedId === item.id;
+            const safeMapsUrl = sanitizeExternalUrl(
+              item.mapsUrl,
+              `${item.title} ${item.area}`.trim()
+            );
 
             return (
               <article
@@ -487,7 +499,7 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
                       )}
 
                       <a
-                        href={item.mapsUrl}
+                        href={safeMapsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-[#2B4570]/8 text-[#2B4570] hover:bg-[#2B4570]/15 active:scale-[0.98] transition-all dark:bg-[#6B91C9]/15 dark:text-[#A8C4EE]"
@@ -505,260 +517,226 @@ export function ItineraryTab({ days, onChange, onNotify }: ItineraryTabProps) {
       )}
 
       {/* Activity Bottom Sheet Modal */}
-      {isItemModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fade-in"
-          onClick={() => setIsItemModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-[#181B22] border-t border-[#E8E6E1] dark:border-[#262A34] p-5 pb-8 max-h-[90dvh] overflow-y-auto animate-slide-up"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold text-stone-900 dark:text-zinc-100">
-                {editingItem ? 'แก้ไขกิจกรรม' : 'เพิ่มกิจกรรมใหม่'}
-              </h3>
+      <BottomSheet
+        isOpen={isItemModalOpen}
+        onClose={() => setIsItemModalOpen(false)}
+        title={editingItem ? 'แก้ไขกิจกรรม' : 'เพิ่มกิจกรรมใหม่'}
+      >
+        <form onSubmit={handleSaveItem} className="space-y-3.5">
+          {/* Fixed iOS Safari <input type="time"> overlap with grid-cols-2 + min-w-0 */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0">
+              <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+                เวลา
+              </label>
+              <input
+                type="time"
+                value={itemForm.time}
+                onChange={(e) =>
+                  setItemForm((f) => ({ ...f, time: e.target.value }))
+                }
+                className="w-full max-w-full min-w-0 h-11 appearance-none rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+                หมวดหมู่
+              </label>
+              <div className="relative">
+                <select
+                  value={itemForm.category}
+                  onChange={(e) =>
+                    setItemForm((f) => ({
+                      ...f,
+                      category: e.target.value as ItineraryCategory,
+                    }))
+                  }
+                  className="w-full max-w-full min-w-0 h-11 appearance-none rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 pl-3 pr-8 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+                >
+                  {Object.entries(CATEGORY_META).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-stone-400 dark:text-zinc-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              ชื่อกิจกรรม *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="เช่น วัดคิโยมิซุเดระ"
+              value={itemForm.title}
+              onChange={(e) =>
+                setItemForm((f) => ({ ...f, title: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              ย่าน / สถานที่
+            </label>
+            <input
+              type="text"
+              placeholder="เช่น Higashiyama, Kyoto"
+              value={itemForm.area}
+              onChange={(e) =>
+                setItemForm((f) => ({ ...f, area: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              Booking Ref (ถ้ามี)
+            </label>
+            <input
+              type="text"
+              placeholder="เช่น USJ-EXP-77419"
+              autoComplete="off"
+              spellCheck={false}
+              value={itemForm.bookingRef}
+              onChange={(e) =>
+                setItemForm((f) => ({ ...f, bookingRef: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm font-mono text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              ลิงก์ Google Maps (เว้นว่างเพื่อสร้างอัตโนมัติ)
+            </label>
+            <input
+              type="url"
+              placeholder="https://maps.google.com/..."
+              value={itemForm.mapsUrl}
+              onChange={(e) =>
+                setItemForm((f) => ({ ...f, mapsUrl: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              โน้ตเพิ่มเติม
+            </label>
+            <textarea
+              rows={2}
+              placeholder="รายละเอียดการเดินทาง, รอบเวลา, ข้อควรจำ"
+              value={itemForm.notes}
+              onChange={(e) =>
+                setItemForm((f) => ({ ...f, notes: e.target.value }))
+              }
+              className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30 resize-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 pt-2">
+            {editingItem && (
               <button
                 type="button"
-                onClick={() => setIsItemModalOpen(false)}
-                className="p-2 -mr-2 rounded-full text-stone-400 hover:bg-stone-100 dark:hover:bg-zinc-800"
-                aria-label="ปิด"
+                onClick={() => handleDeleteItem(editingItem.id)}
+                className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
+                aria-label="ลบกิจกรรม"
               >
-                <X className="w-5 h-5" />
+                <Trash2 className="w-4 h-4" />
               </button>
-            </div>
-
-            <form onSubmit={handleSaveItem} className="space-y-3.5">
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                    เวลา
-                  </label>
-                  <input
-                    type="time"
-                    value={itemForm.time}
-                    onChange={(e) =>
-                      setItemForm((f) => ({ ...f, time: e.target.value }))
-                    }
-                    className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                    หมวดหมู่
-                  </label>
-                  <select
-                    value={itemForm.category}
-                    onChange={(e) =>
-                      setItemForm((f) => ({
-                        ...f,
-                        category: e.target.value as ItineraryCategory,
-                      }))
-                    }
-                    className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                  >
-                    {Object.entries(CATEGORY_META).map(([key, meta]) => (
-                      <option key={key} value={key}>
-                        {meta.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  ชื่อกิจกรรม *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="เช่น วัดคิโยมิซุเดระ"
-                  value={itemForm.title}
-                  onChange={(e) =>
-                    setItemForm((f) => ({ ...f, title: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  ย่าน / สถานที่
-                </label>
-                <input
-                  type="text"
-                  placeholder="เช่น Higashiyama, Kyoto"
-                  value={itemForm.area}
-                  onChange={(e) =>
-                    setItemForm((f) => ({ ...f, area: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  Booking Ref (ถ้ามี)
-                </label>
-                <input
-                  type="text"
-                  placeholder="เช่น USJ-EXP-77419"
-                  value={itemForm.bookingRef}
-                  onChange={(e) =>
-                    setItemForm((f) => ({ ...f, bookingRef: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm font-mono text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  ลิงก์ Google Maps (เว้นว่างเพื่อสร้างอัตโนมัติ)
-                </label>
-                <input
-                  type="url"
-                  placeholder="https://maps.google.com/..."
-                  value={itemForm.mapsUrl}
-                  onChange={(e) =>
-                    setItemForm((f) => ({ ...f, mapsUrl: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  โน้ตเพิ่มเติม
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="รายละเอียดการเดินทาง, รอบเวลา, ข้อควรจำ"
-                  value={itemForm.notes}
-                  onChange={(e) =>
-                    setItemForm((f) => ({ ...f, notes: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30 resize-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-2">
-                {editingItem && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteItem(editingItem.id)}
-                    className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
-                    aria-label="ลบกิจกรรม"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white active:scale-[0.99] transition-transform"
-                >
-                  {editingItem ? 'บันทึกการแก้ไข' : 'เพิ่มลงแผนการเดินทาง'}
-                </button>
-              </div>
-            </form>
+            )}
+            <button
+              type="submit"
+              className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white active:scale-[0.99] transition-transform"
+            >
+              {editingItem ? 'บันทึกการแก้ไข' : 'เพิ่มลงแผนการเดินทาง'}
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </BottomSheet>
 
       {/* Day Bottom Sheet Modal */}
-      {isDayModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fade-in"
-          onClick={() => setIsDayModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-[#181B22] border-t border-[#E8E6E1] dark:border-[#262A34] p-5 pb-8 animate-slide-up"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold text-stone-900 dark:text-zinc-100">
-                {editingDay ? 'แก้ไขข้อมูลวัน' : 'เพิ่มวันใหม่'}
-              </h3>
+      <BottomSheet
+        isOpen={isDayModalOpen}
+        onClose={() => setIsDayModalOpen(false)}
+        title={editingDay ? 'แก้ไขข้อมูลวัน' : 'เพิ่มวันใหม่'}
+      >
+        <form onSubmit={handleSaveDay} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+                ชื่อแท็บวัน *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Day 5"
+                value={dayForm.label}
+                onChange={(e) =>
+                  setDayForm((f) => ({ ...f, label: e.target.value }))
+                }
+                className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+                วันที่
+              </label>
+              <input
+                type="text"
+                placeholder="18 พ.ย."
+                value={dayForm.date}
+                onChange={(e) =>
+                  setDayForm((f) => ({ ...f, date: e.target.value }))
+                }
+                className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
+              หัวข้อประจำวัน
+            </label>
+            <input
+              type="text"
+              placeholder="เช่น เที่ยวนารา & ให้อาหารกวาง"
+              value={dayForm.title}
+              onChange={(e) =>
+                setDayForm((f) => ({ ...f, title: e.target.value }))
+              }
+              className="w-full h-11 rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 text-base sm:text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 pt-2">
+            {editingDay && days.length > 1 && (
               <button
                 type="button"
-                onClick={() => setIsDayModalOpen(false)}
-                className="p-2 -mr-2 rounded-full text-stone-400 hover:bg-stone-100 dark:hover:bg-zinc-800"
-                aria-label="ปิด"
+                onClick={() => handleDeleteDay(editingDay.id)}
+                className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
+                aria-label="ลบวัน"
               >
-                <X className="w-5 h-5" />
+                <Trash2 className="w-4 h-4" />
               </button>
-            </div>
-
-            <form onSubmit={handleSaveDay} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                    ชื่อแท็บวัน *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Day 5"
-                    value={dayForm.label}
-                    onChange={(e) =>
-                      setDayForm((f) => ({ ...f, label: e.target.value }))
-                    }
-                    className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                    วันที่
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="18 พ.ย."
-                    value={dayForm.date}
-                    onChange={(e) =>
-                      setDayForm((f) => ({ ...f, date: e.target.value }))
-                    }
-                    className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-500 dark:text-zinc-400 mb-1">
-                  หัวข้อประจำวัน
-                </label>
-                <input
-                  type="text"
-                  placeholder="เช่น เที่ยวนารา & ให้อาหารกวาง"
-                  value={dayForm.title}
-                  onChange={(e) =>
-                    setDayForm((f) => ({ ...f, title: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-[#E8E6E1] dark:border-[#262A34] bg-stone-50 dark:bg-zinc-900 px-3 py-2.5 text-sm text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#C83E2B]/30"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-2">
-                {editingDay && days.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteDay(editingDay.id)}
-                    className="inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400"
-                    aria-label="ลบวัน"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white"
-                >
-                  {editingDay ? 'บันทึกการแก้ไข' : 'เพิ่มวัน'}
-                </button>
-              </div>
-            </form>
+            )}
+            <button
+              type="submit"
+              className="flex-1 rounded-xl bg-[#C83E2B] dark:bg-[#E05A47] py-3 text-sm font-semibold text-white"
+            >
+              {editingDay ? 'บันทึกการแก้ไข' : 'เพิ่มวัน'}
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </BottomSheet>
     </div>
   );
 }
