@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  CalendarDays,
+  CheckSquare,
+  Languages,
+  Moon,
+  Settings,
+  Sun,
+  Wallet,
+} from 'lucide-react';
+import type { AppData, TabId } from './types';
+import { STORAGE_KEY, createMockData } from './data/mockData';
+import { useLocalStorage } from './hooks/useLocalStorage';
+import { useTheme } from './hooks/useTheme';
+import { ItineraryTab } from './components/ItineraryTab';
+import { OrderCardsTab } from './components/OrderCardsTab';
+import { BudgetTab } from './components/BudgetTab';
+import { ChecklistTab } from './components/ChecklistTab';
+import { SettingsModal } from './components/SettingsModal';
+
+const TABS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
+  { id: 'itinerary', label: 'Itinerary', icon: CalendarDays },
+  { id: 'order-cards', label: 'Order Cards', icon: Languages },
+  { id: 'budget', label: 'Budget', icon: Wallet },
+  { id: 'checklist', label: 'Checklist', icon: CheckSquare },
+];
+
+export function App() {
+  const [data, setData, resetData] = useLocalStorage<AppData>(
+    STORAGE_KEY,
+    createMockData
+  );
+  const { preference, setPreference, isDark, toggleQuick } = useTheme();
+  const [activeTab, setActiveTab] = useState<TabId>('itinerary');
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 2200);
+  }, []);
+
+  return (
+    <div className="min-h-dvh flex flex-col bg-[#F7F7F5] dark:bg-[#0F1115] text-stone-900 dark:text-zinc-100">
+      {/* Sticky Translucent Header */}
+      <header className="sticky top-0 z-30 glass-bar border-b border-[#E8E6E1]/80 dark:border-[#262A34]/80 pt-safe">
+        <div className="max-w-lg mx-auto px-4 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="./favicon.svg"
+              alt="Travel Companion"
+              className="w-8 h-8 rounded-xl shadow-sm shrink-0"
+            />
+            <div className="min-w-0">
+              <h1 className="text-[15px] font-bold leading-tight tracking-tight truncate">
+                Travel Companion
+              </h1>
+              <div className="flex items-center gap-1.5 text-[11px] text-stone-500 dark:text-zinc-400 leading-tight">
+                <span className="truncate">{data.tripName}</span>
+                {!isOnline && (
+                  <span className="shrink-0 px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-medium">
+                    Offline
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleQuick}
+              aria-label="สลับโหมดสว่าง/มืด"
+              className="p-2.5 rounded-xl text-stone-600 hover:bg-stone-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800/80 transition-colors"
+            >
+              {isDark ? (
+                <Sun className="w-[18px] h-[18px]" />
+              ) : (
+                <Moon className="w-[18px] h-[18px]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              aria-label="ตั้งค่าและสำรองข้อมูล"
+              className="p-2.5 rounded-xl text-stone-600 hover:bg-stone-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800/80 transition-colors"
+            >
+              <Settings className="w-[18px] h-[18px]" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-28">
+        {activeTab === 'itinerary' && (
+          <ItineraryTab
+            days={data.itinerary}
+            onChange={(itinerary) => setData((prev) => ({ ...prev, itinerary }))}
+            onNotify={showToast}
+          />
+        )}
+
+        {activeTab === 'order-cards' && (
+          <OrderCardsTab
+            cards={data.orderCards}
+            onChange={(orderCards) =>
+              setData((prev) => ({ ...prev, orderCards }))
+            }
+            onNotify={showToast}
+          />
+        )}
+
+        {activeTab === 'budget' && (
+          <BudgetTab
+            budget={data.budget}
+            onChange={(budget) => setData((prev) => ({ ...prev, budget }))}
+            onNotify={showToast}
+          />
+        )}
+
+        {activeTab === 'checklist' && (
+          <ChecklistTab
+            items={data.checklist}
+            onChange={(checklist) =>
+              setData((prev) => ({ ...prev, checklist }))
+            }
+            onNotify={showToast}
+          />
+        )}
+      </main>
+
+      {/* Sticky Bottom Tab Bar */}
+      <nav
+        aria-label="Main navigation"
+        className="fixed bottom-0 inset-x-0 z-30 glass-bar border-t border-[#E8E6E1]/90 dark:border-[#262A34]/90 pb-safe"
+      >
+        <div className="max-w-lg mx-auto grid grid-cols-4 h-16 px-2">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex flex-col items-center justify-center gap-1 rounded-xl transition-colors ${
+                  active
+                    ? 'text-[#C83E2B] dark:text-[#E05A47]'
+                    : 'text-stone-400 hover:text-stone-600 dark:text-zinc-500 dark:hover:text-zinc-300'
+                }`}
+              >
+                <Icon
+                  className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
+                />
+                <span className="text-[11px] font-medium leading-none">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Global Toast Notification */}
+      {toast && (
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-24 z-50 pointer-events-none animate-fade-in">
+          <div className="rounded-full bg-stone-900/92 dark:bg-zinc-100/95 text-white dark:text-zinc-900 px-4 py-2 text-xs font-medium shadow-lg whitespace-nowrap">
+            {toast}
+          </div>
+        </div>
+      )}
+
+      {/* Settings & Backup Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        themePreference={preference}
+        onThemeChange={setPreference}
+        isOnline={isOnline}
+        data={data}
+        onImportData={(next) => resetData(next)}
+        onResetData={() => resetData(createMockData())}
+        onNotify={showToast}
+      />
+    </div>
+  );
+}
+
+export default App;
